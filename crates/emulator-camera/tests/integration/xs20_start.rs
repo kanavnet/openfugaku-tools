@@ -123,8 +123,8 @@ fn service_start_has_the_usb_cable_plugged_in() {
         3_000_000_000,
     )
     .expect("run");
-    // Service is a different system mode than the shooting mode REC observes.
+    // Service is a different system mode than the two REC observes.
     assert_eq!(report.status, "instruction-limit", "{report:?}");
-    assert_ne!(report.system_mode, readiness.rec_system_mode, "{report:?}");
+    assert!(!matches!(report.system_mode, 1 | 3), "{report:?}");
     assert_ne!(report.ui_mode, readiness.rec_ui_mode, "{report:?}");
 }

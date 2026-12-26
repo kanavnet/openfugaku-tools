@@ -77,7 +77,9 @@ one that cannot open.
 their slots and runs the camera to REC: EXR II from the firmware's observation
 facts, X-Processor 5 from its generated REC readiness record
 (`rec-readiness.generated.json`: the UI, pending, system and menu words, their
-REC values, the stock code that must stay intact and the settle time). An XP4
+REC values, the stock code that must stay intact and the settle time). A system
+mode recorded as 1 (started in REC) or 3 (started on the first-start pages)
+matches both. An XP4
 or X-Processor Pro application starts from its generated application startup
 record (`application-startup.generated.json`: the placed images by offset and
 encoding in the update, entry registers and labels, the boot-information block

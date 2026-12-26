@@ -2,10 +2,11 @@
 //!
 //! The firmware enters REC before it draws the shooting screen, and live view
 //! keeps redrawing it, so a frame sequence never settles. The camera is at REC
-//! once the located UI mode and system mode hold their REC values with no
-//! pending mode change and no open menu, the stock code is intact, and a drawn
-//! screen (more than one color) has been scanned out while that has held for
-//! the firmware's settle time. The host reads these words and frames; it
+//! once the located UI mode and system mode hold their REC values (a system mode
+//! recorded as 1 or 3 stands for both, see `rec_observation`) with no pending
+//! mode change and no open menu, the stock code is intact, and a drawn screen
+//! (more than one color) has been scanned out while that has held for the
+//! firmware's settle time. The host reads these words and frames; it
 //! writes and substitutes nothing.
 use crate::RecReport;
 use crate::rec_observation::{at_rec, drawn, read};
