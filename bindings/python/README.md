@@ -136,7 +136,8 @@ the catalog's boot controls already held. Run it with `run(limit=...)` and
 call `release_holds()` once it reports `"rec"`; that releases the held
 controls and connects the controls the loaded firmware expects. The boot cache
 is not used for such an open. A firmware whose catalog record declares no REC
-readiness facts is returned the same way.
+readiness facts is returned the same way, and so is an X-Processor 5 firmware
+whose user profile is not located.
 
 `Board.power_on()` powers the camera off and on again with the internal flash
 and SD card it last had, so installation and card writes survive. The new

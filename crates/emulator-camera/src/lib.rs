@@ -8,8 +8,9 @@
 //! describes the layers a request resolves through.
 //!
 //! Opening returns when the camera reaches REC (or its first-start setup).
-//! A firmware that declares no REC readiness facts is built and returned
-//! before its first instruction, saying why. Every other outcome is an
+//! A firmware that declares no REC readiness facts, or an X-Processor 5
+//! firmware whose user profile is not located, is built and returned before
+//! its first instruction, saying why. Every other outcome is an
 //! OpenError that names the boot stage it reached. A boot is saved in the state directory's boot cache when the
 //! caller asked for it, and a later open with the same inputs restores that
 //! checkpoint instead of booting.

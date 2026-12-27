@@ -546,8 +546,9 @@ class Board:
         `boot` is `stock`, `sd-card` or `autostart`; `hold`, `loader_image`
         (`{"path": ..., "sha256": ...}`) and `flash_image` open the emulator
         layer with a stock boot. With `run_to_rec` false, or for a firmware
-        that declares no REC readiness facts, the board is returned before its
-        first instruction with the boot controls held: run it and call
+        that declares no REC readiness facts or an X-Processor 5 firmware whose
+        user profile is not located, the board is returned before its first
+        instruction with the boot controls held: run it and call
         `release_holds` to finish the boot. `snapshot` restores a checkpoint
         file instead of booting. `data_cache_checked` lists physical RAM
         ranges (`{"address": ..., "size": ...}`) the processors' data-cache

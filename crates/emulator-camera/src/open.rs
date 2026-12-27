@@ -401,9 +401,9 @@ pub struct Plan {
     pub path: StartupPath,
     /// Whether the start reads the boot ROM.
     pub boot_rom: BootRomUse,
-    /// Why the open cannot observe REC, when the firmware declares no REC
-    /// readiness facts. Such a camera is built and returned before its first
-    /// instruction.
+    /// Why the open cannot observe REC: the firmware declares no REC readiness
+    /// facts, or its first-start pages come first. Such a camera is built and
+    /// returned before its first instruction.
     pub rec_unobserved: Option<String>,
 }
 
@@ -462,7 +462,7 @@ pub struct Opened {
     /// The controls the start holds from power-on.
     pub holds: BootHolds,
     /// Why the camera was returned before its first instruction although the
-    /// request asked for REC: the firmware declares no REC readiness facts.
+    /// request asked for REC, as [`Plan::rec_unobserved`] says.
     pub rec_unobserved: Option<String>,
     /// Whether the holds are applied and not yet released.
     holds_applied: bool,
@@ -792,6 +792,12 @@ pub fn plan(library: &Library, request: &Request) -> Result<Plan, OpenError> {
         })?;
         settings.requested.extend(request.settings.clone());
     }
+    let first_start_pages = path == StartupPath::Xp5 && !has_user_profile(&resolved);
+    if first_start_pages && !request.settings.is_empty() {
+        return Err(refuse(format!(
+            "firmware {firmware} has no located user profile for camera settings"
+        )));
+    }
     if request.clock_seconds_2000.is_some() && path != StartupPath::Exr2 {
         return Err(refuse(format!(
             "the {processor} camera clock is not modeled yet"
@@ -830,10 +836,17 @@ pub fn plan(library: &Library, request: &Request) -> Result<Plan, OpenError> {
             "an internal-flash image is modeled for EXR II only, not {processor}"
         )));
     }
-    let rec_unobserved = observation(&resolved, path).is_none().then(|| {
+    let unobserved = if first_start_pages {
+        Some("has no located user profile, so it starts on its first-start pages and not in REC")
+    } else if observation(&resolved, path).is_none() {
+        Some("declares no REC readiness facts, so the open cannot observe REC")
+    } else {
+        None
+    };
+    let rec_unobserved = unobserved.map(|reason| {
         format!(
-            "firmware {firmware} declares no REC readiness facts, so the open cannot observe \
-             REC; the camera is built and returned before its first instruction"
+            "firmware {firmware} {reason}; the camera is built and returned before its first \
+             instruction"
         )
     });
     Ok(Plan {
@@ -843,6 +856,15 @@ pub fn plan(library: &Library, request: &Request) -> Result<Plan, OpenError> {
         boot_rom,
         rec_unobserved,
     })
+}
+
+/// Whether the catalog locates the saved user profile that marks the first-start pages done.
+fn has_user_profile(resolved: &ResolvedConfiguration) -> bool {
+    resolved
+        .reference
+        .settings
+        .as_ref()
+        .is_some_and(|settings| settings.profile.is_some())
 }
 
 /// Refuse a card in a slot the body lacks, a slot the emulator does not model
@@ -917,7 +939,7 @@ fn check_cards(
 
 /// Open a camera and run it to REC or its first-start setup. A request with
 /// `run_to_rec` false builds it and applies its boot holds instead, as does a
-/// firmware that declares no REC readiness facts.
+/// firmware whose REC the open cannot observe ([`Plan::rec_unobserved`]).
 pub fn open(library: &Library, state: &StateDir, request: Request) -> Result<Opened, OpenError> {
     let plan = plan(library, &request)?;
     let first = request.cards.first();
@@ -1120,9 +1142,13 @@ fn boot_camera(opened: &mut Opened) -> Result<(), OpenError> {
 
 /// Build a camera's board and media without running its guest. A checkpoint
 /// restores into the session this returns, built from the same catalog facts
-/// the boot would use.
+/// the boot would use. Its caller did not ask for REC, so
+/// [`Opened::rec_unobserved`] is `None`.
 pub fn open_unbooted(library: &Library, request: Request) -> Result<Opened, OpenError> {
-    let plan = plan(library, &request)?;
+    let plan = Plan {
+        rec_unobserved: None,
+        ..plan(library, &request)?
+    };
     construct(library, request, plan)
 }
 

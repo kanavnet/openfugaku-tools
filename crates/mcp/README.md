@@ -32,8 +32,9 @@ description: a catalog `body`, optionally its `firmware`, and a boot. The
 firmware update, boot ROM and reference camera sections come from its source
 record under
 `FUJIMOD_FIRMWARE_LIBRARY`, or the current directory when it is unset. Check `opened.stage` and
-`opened.rec_unobserved` in the reply. A camera without REC observations
-may start before its first instruction. A matching boot cache or an explicit
+`opened.rec_unobserved` in the reply. A camera without REC observations,
+or an X-Processor 5 camera whose user profile is not located, may start before
+its first instruction. A matching boot cache or an explicit
 checkpoint file can restore a previously running session. `boot_cache: false` boots
 from scratch and saves nothing. On ARM64 and x86-64 macOS and Linux, exact
 EXR II, XP4, and X-Processor Pro boots use Dynarmic by default. The open report

@@ -4,7 +4,11 @@
 //! The plan reads no firmware bytes, so this runs without a firmware library.
 //! A firmware that newly opens, or newly fails, changes the table below: a
 //! body falling off the shared path fails here rather than at a camera.
-use fujimod_emulator_camera::{FirmwareChoice, Library, Request, StartupPath, plan};
+use crate::support;
+use fujimod_catalog_configuration::{RunEngine, RunInputs};
+use fujimod_emulator_camera::{
+    FirmwareChoice, Library, Request, Stage, StartupPath, open, open_unbooted, plan,
+};
 
 /// What the plan of one firmware reaches.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -12,7 +16,8 @@ enum Expected {
     /// It plans through this startup path, and the open observes REC.
     Rec(StartupPath),
     /// It plans through this startup path; the firmware declares no REC
-    /// readiness facts, so the open returns the camera before its first
+    /// readiness facts or has no located user profile to start past its
+    /// first-start pages, so the open returns the camera before its first
     /// instruction.
     Started(StartupPath),
     /// It stops at a gap whose refusal contains this text.
@@ -57,7 +62,7 @@ const EXPECTED: &[(&str, Expected)] = &[
     ("xe5-111", Gap(NO_DRAM)),
     ("xe5-112", Rec(Xp5)),
     ("xh1-215", Started(Application)),
-    ("xh2-530", Rec(Xp5)),
+    ("xh2-530", Started(Xp5)),
     ("xh2-533", Started(Xp5)),
     ("xh2s-730", Rec(Xp5)),
     ("xm1-101", Started(Exr2)),
@@ -95,6 +100,35 @@ fn reached(library: &Library, body: &str, firmware: &str) -> Result<Expected, St
         plan.resolved.configuration.id, firmware,
         "{firmware} planned another run configuration"
     );
+    // The session default can only ask for settings the firmware's record places.
+    let resolved = &plan.resolved;
+    let defaults = match &resolved.inputs {
+        Some(RunInputs::Exr2(inputs)) => inputs.settings.as_ref(),
+        _ => resolved
+            .configuration
+            .preset
+            .as_ref()
+            .and_then(|preset| preset.settings.as_ref()),
+    };
+    if let Some(defaults) = defaults.filter(|defaults| !defaults.requested.is_empty()) {
+        let layout =
+            resolved.reference.settings.as_ref().unwrap_or_else(|| {
+                panic!("{firmware} asks for settings and has no settings record")
+            });
+        assert!(
+            plan.path != Xp5 || layout.profile.is_some(),
+            "{firmware} asks for settings and has no located user profile"
+        );
+        for (name, value) in &defaults.requested {
+            assert!(
+                layout
+                    .settings
+                    .get(name)
+                    .is_some_and(|setting| setting.values.contains_key(value)),
+                "{firmware} asks for {name}={value}, which its settings record does not hold"
+            );
+        }
+    }
     Ok(match plan.rec_unobserved {
         None => Rec(plan.path),
         Some(_) => Started(plan.path),
@@ -161,6 +195,47 @@ fn a_body_opens_its_newest_firmware_and_names_refusals() {
     assert!(refusal("x70", FirmwareChoice::Empty).contains("cannot start from an empty flash"));
     assert!(refusal("xa3", FirmwareChoice::Newest).contains("cannot be opened as a camera"));
     assert!(refusal("no-such-body", FirmwareChoice::Newest).contains("not in the catalog"));
+}
+
+const WITHOUT_USER_PROFILE: [(&str, &str); 3] = [
+    ("x100vi", "x100vi-131"),
+    ("xh2", "xh2-530"),
+    ("xh2", "xh2-533"),
+];
+
+#[test]
+fn a_firmware_without_a_user_profile_plans_an_unstarted_camera_and_refuses_settings() {
+    let library = Library::without_directory().expect("bundled catalog");
+    for (body, firmware) in WITHOUT_USER_PROFILE {
+        let mut request = Request::new(body, FirmwareChoice::Named(firmware.into()));
+        let reason = plan(&library, &request).unwrap().rec_unobserved.unwrap();
+        assert!(reason.contains("no located user profile"), "{reason}");
+        request.settings = [("setup".to_owned(), "done".to_owned())].into();
+        let refused = plan(&library, &request).err().unwrap().detail;
+        assert!(refused.contains("no located user profile"), "{refused}");
+    }
+    let located = Request::new("xh2s", FirmwareChoice::Named("xh2s-730".into()));
+    assert_eq!(plan(&library, &located).unwrap().rec_unobserved, None);
+}
+
+#[test]
+fn a_firmware_without_a_user_profile_opens_before_its_first_instruction() {
+    for (body, firmware) in WITHOUT_USER_PROFILE {
+        let Some(library) = support::library_for(firmware) else {
+            eprintln!("skipped: firmware library has no {firmware} update");
+            continue;
+        };
+        let mut request = Request::new(body, FirmwareChoice::Named(firmware.into()));
+        request.engine = Some(RunEngine::Unicorn);
+        let opened = open(&library, &support::state(), request.clone()).expect("stock open");
+        assert_eq!(opened.stage, Stage::BootRom);
+        assert!(opened.rec_unobserved.is_some());
+        let executed: u64 = opened.session().board.instruction_counts().iter().sum();
+        assert_eq!(executed, 0);
+        // A checkpoint restores into this camera, whose caller did not ask for REC.
+        let unbooted = open_unbooted(&library, request).expect("unbooted camera");
+        assert_eq!(unbooted.rec_unobserved, None);
+    }
 }
 
 #[test]

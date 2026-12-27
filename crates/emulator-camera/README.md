@@ -85,6 +85,8 @@ and the NOR contents) unless the description names an `application_plan`.
 `scripts/emulator/application_plan.py` writes one that starts in the stock RAM
 loader, from an official update. A firmware that declares no REC readiness facts
 is built and returned before its first instruction, saying so; the caller runs it.
+So is an X-Processor 5 firmware whose user profile is not located
+(`settings.generated.json`): it always starts on its first-start pages.
 
 ## What a run configuration still holds
 

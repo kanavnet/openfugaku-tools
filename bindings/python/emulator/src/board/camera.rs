@@ -52,9 +52,9 @@ impl Board {
     /// A request that holds a power-on combination, starts from a RAM image or
     /// a flash image opens the emulator layer; the others open the FujiMod
     /// layer, whose `boot` is `stock`, `sd-card` or `autostart`. With
-    /// `run_to_rec` false, or for a firmware without REC readiness facts, the
-    /// board is returned before its first instruction with the boot controls
-    /// held; running it and calling `release_holds` finishes the boot.
+    /// `run_to_rec` false, or for a firmware without REC readiness facts or an
+    /// X-Processor 5 firmware whose user profile is not located, the board is
+    /// returned before its first instruction with the boot controls held; running it and calling `release_holds` finishes the boot.
     #[staticmethod]
     fn open_camera(camera: &str) -> PyResult<Self> {
         let document: fujimod_camera::CameraDescription =
