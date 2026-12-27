@@ -1134,6 +1134,48 @@ unlabelled steps use the standard third-stop series and are not measured."
         positions,
         basis: X100VI_FOCUS_BANDS.into(),
     });
+    // Fn1 shares ADC 4 with AEL/AFL and DRIVE, and Fn2 shares ADC 9 with the viewfinder selector.
+    // Both callbacks of a pair accept its band. AEL/AFL with DRIVE is not wired.
+    for (channel, keys, band_low, band_high, source) in [
+        (
+            4,
+            [Key::Fn1, Key::AeLock],
+            2343,
+            2638,
+            "Band [cfg38e1, cfg38df] of scanner rows 99 and 108",
+        ),
+        (
+            4,
+            [Key::Fn1, Key::Delete],
+            1887,
+            2111,
+            "Band [cfg38d9, cfg38d7] of scanner rows 99 and 109",
+        ),
+        (
+            9,
+            [Key::Fn2, Key::ViewMode],
+            2343,
+            2638,
+            "Band [cfg3909, cfg3907] of scanner rows 111 and 113",
+        ),
+    ] {
+        let ladder = options
+            .ladders
+            .iter_mut()
+            .find(|ladder| ladder.wire == ladders::Wire::Adc { channel })
+            .ok_or_else(|| format!("the X100VI catalog ladders lack ADC {channel}"))?;
+        ladder.sets.push(ladders::ContactSet {
+            keys: keys.to_vec(),
+            position: None,
+            band_low,
+            band_high,
+            sample: midpoint(band_low, band_high),
+            basis: format!(
+                "{source} in the X100VI 1.31 default configuration page, read in the emulator from \
+configuration RAM 0x7508000 after cfg_initialize."
+            ),
+        });
+    }
     Ok(())
 }
 
@@ -1904,6 +1946,27 @@ mod tests {
         assert_eq!(rung(Key::Back), (2112, 2342));
         assert_eq!(rung(Key::StickUp), (1438, 1679));
         assert_eq!(rung(Key::StickDown), (3053, 3765));
+        assert_eq!(rung(Key::Fn1), (3111, 3834));
+        assert_eq!(rung(Key::Fn2), (3111, 3834));
+        let pairs = |channel| {
+            options
+                .ladders
+                .iter()
+                .find(|ladder| ladder.wire == ladders::Wire::Adc { channel })
+                .unwrap()
+                .sets
+                .iter()
+                .map(|set| (set.keys.as_slice(), set.band_low, set.band_high))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            pairs(4),
+            [
+                (&[Key::Fn1, Key::AeLock][..], 2343, 2638),
+                (&[Key::Fn1, Key::Delete][..], 1887, 2111),
+            ]
+        );
+        assert_eq!(pairs(9), [(&[Key::Fn2, Key::ViewMode][..], 2343, 2638)]);
         assert!(matches!(
             options.rear_dial,
             Some(ladders::CommandDial::Quadrature(_))

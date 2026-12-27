@@ -297,6 +297,19 @@ fn validated_control_links(
 }
 
 #[test]
+fn x100vi_control_links_claim_the_function_buttons() {
+    use fujimod_catalog_controls::InputTarget;
+    let loaded = validated_control_links("x100vi", "1.31");
+    for (row, control) in [("row-99", "fn1_button"), ("row-111", "fn2_button")] {
+        let input = loaded.inputs.iter().find(|input| input.id == row).unwrap();
+        assert!(
+            matches!(&input.target, InputTarget::Control { control_id } if control_id == control),
+            "{row}"
+        );
+    }
+}
+
+#[test]
 fn x100f_control_links_resolve_shutter_buttons_and_focus_controls() {
     use fujimod_catalog_controls::{ElectricalInput, facts::GpioScanner};
 

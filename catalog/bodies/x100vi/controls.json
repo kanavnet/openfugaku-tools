@@ -449,9 +449,16 @@
       "manual_page": 319,
       "face": "Fn1",
       "assignable": true,
-      "pushable": false,
+      "pushable": true,
       "default_function": "FACE DETECTION ON/OFF",
-      "mechanical": false
+      "mechanical": false,
+      "behavior": {
+        "kind": "button",
+        "press": {
+          "kind": "debug_key",
+          "name": "FUNCTION"
+        }
+      }
     },
     "fn2_button": {
       "name": "Fn2 button",
@@ -459,9 +466,16 @@
       "manual_page": 320,
       "face": "Fn2",
       "assignable": true,
-      "pushable": false,
+      "pushable": true,
       "default_function": "CONTROL RING SETTING",
-      "mechanical": false
+      "mechanical": false,
+      "behavior": {
+        "kind": "button",
+        "press": {
+          "kind": "debug_key",
+          "name": "FUNCTION2"
+        }
+      }
     },
     "focus_mode_selector": {
       "name": "Focus mode selector",
@@ -909,6 +923,13 @@
       "basis": "X100VI 1.31 scanner callbacks read ADC slot 0x20dec68 + 2*4.",
       "rungs": [
         {
+          "control_id": "fn1_button",
+          "band_low": 3111,
+          "band_high": 3834,
+          "sample": 3472,
+          "basis": "Band [cfg38e9, cfg38e7] of the X100VI 1.31 default configuration page (read in the emulator from configuration RAM 0x7508000 after cfg_initialize loads it from flash defaults), read through 0x15699e8 by callback 0x14dcf58 for scanner row 99 (FUNCTION); ADC slot 0x20dec68 + 2*channel. The sample is the band midpoint."
+        },
+        {
           "control_id": "af_ae_lock_button",
           "band_low": 2639,
           "band_high": 3110,
@@ -932,6 +953,13 @@
       "levels": 4096,
       "basis": "X100VI 1.31 scanner callbacks read ADC slot 0x20dec68 + 2*9.",
       "rungs": [
+        {
+          "control_id": "fn2_button",
+          "band_low": 3111,
+          "band_high": 3834,
+          "sample": 3472,
+          "basis": "Band [cfg3911, cfg390f] of the X100VI 1.31 default configuration page (read in the emulator from configuration RAM 0x7508000 after cfg_initialize loads it from flash defaults), read through 0x15699e8 by callback 0x14dc9fc for scanner row 111 (FUNCTION2); ADC slot 0x20dec68 + 2*channel. The sample is the band midpoint."
+        },
         {
           "control_id": "viewfinder_selector",
           "band_low": 2639,

@@ -1487,6 +1487,40 @@ mod tests {
             channel: 14,
             value: 1558
         }));
+        // Each pair in both press orders, with either button released first.
+        for (one, other, channel, one_alone, other_alone, together) in [
+            ("fn1_button", "af_ae_lock_button", 4, 3472, 2874, 2490),
+            ("fn1_button", "drive_delete_button", 4, 3472, 2227, 1999),
+            ("fn2_button", "viewfinder_selector", 9, 3472, 2874, 2490),
+        ] {
+            let reads = |switches: &SwitchPanel, value| {
+                switches.signals().unwrap().contains(&Signal::Analog {
+                    node: "adc".into(),
+                    channel,
+                    value,
+                })
+            };
+            for (first, second, first_alone, second_alone) in [
+                (one, other, one_alone, other_alone),
+                (other, one, other_alone, one_alone),
+            ] {
+                let single = switches.transition(first, "pressed").unwrap();
+                assert!(reads(&single, first_alone), "{first}");
+                let both = single.transition(second, "pressed").unwrap();
+                assert!(reads(&both, together), "{first} with {second}");
+                let left = both.transition(second, "released").unwrap();
+                assert!(reads(&left, first_alone), "{second} released");
+                let left = both.transition(first, "released").unwrap();
+                assert!(reads(&left, second_alone), "{first} released");
+                let none = left.transition(second, "released").unwrap();
+                assert!(reads(&none, 4095), "both released");
+            }
+        }
+        // AEL/AFL with DRIVE has no wired level, with or without Fn1.
+        let lock = switches.transition("af_ae_lock_button", "pressed").unwrap();
+        assert!(lock.transition("drive_delete_button", "pressed").is_err());
+        let lock = lock.transition("fn1_button", "pressed").unwrap();
+        assert!(lock.transition("drive_delete_button", "pressed").is_err());
         let half = switches.transition("shutter_button", "half").unwrap();
         assert!(half.signals().unwrap().contains(&Signal::Gpio {
             node: "gpio".into(),
