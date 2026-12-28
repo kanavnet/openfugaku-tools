@@ -1186,8 +1186,11 @@ impl State {
         // Device events due by the accessor's tick (a command that completes
         // a few ticks after it starts) fire before the access, as between
         // ordered slices; otherwise a poll sees the device frozen at the
-        // window's start until the window ends.
+        // window's start until the window ends. While the devices are lent to
+        // the window's workers they are not here to fire: a port fires the due
+        // events of the device it serves, and the rest wait for settlement.
         if tick > self.timeline.now()
+            && !self.bus.devices_lent
             && let Some(end) = self.parallel.as_ref().and_then(|epoch| epoch.fixed_end)
         {
             self.advance_devices(cpus, tick.min(end))?;
@@ -1455,6 +1458,75 @@ mod tests {
         assert_eq!(report.devices[0].base, Some(PORT));
         assert_eq!(report.devices[0].accesses, 1);
         assert_eq!(report.devices[0].samples, 1);
+    }
+
+    /// Due once at tick 50; records when it fires and when it is read.
+    struct Alarm(Arc<Mutex<Vec<u64>>>);
+    impl Device for Alarm {
+        fn name(&self) -> &'static str {
+            "alarm"
+        }
+        fn read(&mut self, cx: &mut Cx<'_>, _: u64, _: u8) -> u64 {
+            self.0.lock().unwrap().push(cx.now());
+            0
+        }
+        fn write(&mut self, _: &mut Cx<'_>, _: u64, _: u8, _: u64) {}
+        fn next_deadline(&self, _: u64) -> Option<u64> {
+            self.0.lock().unwrap().is_empty().then_some(50)
+        }
+        fn advance(&mut self, cx: &mut Cx<'_>) {
+            self.0.lock().unwrap().push(cx.now());
+        }
+    }
+
+    /// A board with an alarm at `PORT`, whose cores run past the alarm's tick, then `access`.
+    fn alarm_board(mode: bus::Mode, access: u32) -> (Board, Arc<Mutex<Vec<u64>>>) {
+        let log = Arc::new(Mutex::new(Vec::new()));
+        let mut bus = Bus::new(mode);
+        bus.register(PORT, 4096, Box::new(Alarm(log.clone())))
+            .unwrap();
+        let board = fixed_window_board(bus);
+        // 60 nops; the access; wfi
+        let bytes: Vec<_> = std::iter::repeat_n(0xd503_201fu32, 60)
+            .chain([access, 0xd503_207f])
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        board.write_physical(0x4000, &bytes).unwrap();
+        (board, log)
+    }
+
+    /// An access to an address no device owns, while the devices are lent to the window and one
+    /// of them is due, stops the run with the bus's refusal. The due event fires at its tick
+    /// when the window settles, and the board can still be inspected.
+    #[test]
+    fn an_unowned_access_in_a_window_is_refused_while_a_lent_device_is_due() {
+        for (access, refusal) in [
+            // str w0,[x1,#0x2000]
+            (0xb920_0020, "unmodeled MMIO write4 at 0xa000"),
+            // ldr w0,[x1,#0x2000]
+            (0xb960_0020, "unmodeled MMIO read4 at 0xa000"),
+        ] {
+            let (mut board, log) = alarm_board(bus::Mode::Strict, access);
+            let error = board.run_until(100, 8).unwrap_err().to_string();
+            assert!(error.contains(refusal), "{error}");
+            assert_eq!(*log.lock().unwrap(), [50]);
+            board.run_report().unwrap();
+        }
+    }
+
+    /// Devices that stay on the board (here for discovery) fire their due events before an
+    /// access in the window reaches them.
+    #[test]
+    fn a_due_event_fires_before_a_window_access_to_a_device_on_the_board() {
+        // ldr w0,[x1]
+        let (mut board, log) = alarm_board(bus::Mode::Discovery, 0xb940_0020);
+        board.run_until(100, 8).unwrap();
+        let log = log.lock().unwrap();
+        assert_eq!(log[0], 50);
+        assert!(
+            log.len() > 1 && log[1..].iter().all(|&at| at >= 60),
+            "{log:?}"
+        );
     }
 
     /// A board with an armed read watch runs its processors one at a time: its hooks read board

@@ -332,6 +332,8 @@ pub struct Bus {
     external_wakes: BTreeSet<usize>,
     /// Devices told about guest accesses to the interrupt controller.
     interrupt_observers: Vec<usize>,
+    /// The mapped devices are lent to window workers: only their ports reach them.
+    pub(super) devices_lent: bool,
 }
 
 /// The shared bus and the buses of the device domains the graph selects.
@@ -843,6 +845,7 @@ impl Bus {
             external_sources: BTreeSet::new(),
             external_wakes: BTreeSet::new(),
             interrupt_observers: vec![],
+            devices_lent: false,
         }
     }
     fn perf_device_id(&self, local: usize) -> u16 {
@@ -1068,11 +1071,13 @@ impl Bus {
         {
             node.device.lend();
         }
+        self.devices_lent = true;
         true
     }
 
     #[cfg(not(target_os = "emscripten"))]
     pub(super) fn recover_worker_devices(&mut self) -> Vec<usize> {
+        self.devices_lent = false;
         let mut sources = Vec::new();
         for id in 0..self.windows.len() {
             let node = &mut self.windows[id];
