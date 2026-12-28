@@ -1782,7 +1782,7 @@ mod tests {
     #[test]
     fn an_exact_open_takes_unicorn_over_hypervisor_unless_the_request_names_an_engine() {
         let library = Library::without_directory().unwrap();
-        for (id, body) in [("xt5-431", "xt5"), ("xh2s-730", "xh2s")] {
+        for (id, body) in [("xm5-130", "xm5"), ("xt5-431", "xt5"), ("xh2s-730", "xh2s")] {
             let mut request = Request::new(body, FirmwareChoice::Named(id.into()));
             let engine = |plan: Result<Plan, OpenError>| {
                 let execution = plan.ok().unwrap().resolved.configuration.execution;
