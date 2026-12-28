@@ -60,7 +60,15 @@ pub struct Display {
     /// holds. A new host starts its own sequence.
     frames: u64,
     last_rgba: Arc<[u8]>,
+    /// Host only: consecutive scanouts whose planes did not decode. The
+    /// guest rewrites the bank word by word after each category 2 interrupt,
+    /// and with concurrent processors a scanout can fall between two of those
+    /// writes (a torn update). That frame keeps the last image, and only a
+    /// state that persists over `TORN_LIMIT` scanouts is an error.
+    torn: u32,
 }
+/// The same limit as the XP4 LCDC.
+const TORN_LIMIT: u32 = 8;
 impl Display {
     pub fn new(base: u64, clocks: Clocks, config: Config) -> Result<Self, String> {
         let bank = match base {
@@ -98,6 +106,7 @@ impl Display {
             input: None,
             frames: 0,
             last_rgba: Arc::default(),
+            torn: 0,
         })
     }
     fn publish_fast_view(&self) {
@@ -186,7 +195,15 @@ impl Display {
                 )
             }),
         };
-        let (planes, messages) = decoder.planes(|a, n| cx.ram_bytes(a, n))?;
+        let (planes, messages) = match decoder.planes(|a, n| cx.ram_bytes(a, n)) {
+            Ok(decoded) => decoded,
+            Err(_) if self.torn < TORN_LIMIT => {
+                self.torn += 1;
+                return Ok(());
+            }
+            Err(error) => return Err(error),
+        };
+        self.torn = 0;
         for message in messages {
             cx.log(&message);
         }
@@ -280,6 +297,7 @@ impl Display {
     fn clear_picture(&mut self) {
         self.frames = 0;
         self.last_rgba = Arc::default();
+        self.torn = 0;
         self.input = None;
         self.blank = None;
         self.needs_publication = true;
@@ -1010,6 +1028,10 @@ mod tests {
         write(&mut d, &mut h, base + a + 0x10, 0x100);
         due(&mut d, &mut h);
         due(&mut d, &mut h);
+        // A torn update may look like this for `TORN_LIMIT` scanouts.
+        for _ in 0..TORN_LIMIT * 3 {
+            due(&mut d, &mut h);
+        }
         h.now = d.next_deadline(h.now).unwrap();
         let irqs = h.irqs.len();
         let mut cx = Cx::new(&mut h, 0, 0, 0);
@@ -1020,6 +1042,47 @@ mod tests {
         assert!(refusal.contains("+10(control)=0x100"), "{refusal}");
         assert_eq!(h.irqs.len(), irqs);
         assert_eq!(h.frames.len(), 1);
+    }
+    #[test]
+    fn a_half_written_buffer_swap_keeps_the_last_image_and_a_completed_one_resumes() {
+        let (mut d, mut h) = setup(1);
+        let base = d.base();
+        let a = 0x3fc;
+        h.ram[128..132].copy_from_slice(&[16, 16, 128, 128]);
+        h.ram[144..148].copy_from_slice(&[235, 235, 128, 128]);
+        // Stock playback (X100VI 1.31) names the packed buffer as both planes.
+        for (o, v) in [
+            (8, 1 << 4),
+            (a, 1),
+            (a + 4, 128),
+            (a + 8, 1),
+            (a + 0xc, 128),
+            (a + 0x14, 4),
+            (a + 0x18, 0x10002),
+            (a + 0x20, 0x10002),
+            (a + 0x24, 0x10001000),
+        ] {
+            write(&mut d, &mut h, base + o, v);
+        }
+        let scanout = |d: &mut Display, h: &mut OutputHost| d.scanout(&mut Cx::new(h, 0, 0, 0));
+        scanout(&mut d, &mut h).unwrap();
+        assert_eq!(h.frames.len(), 1);
+        // The scanout falls between the writes of the two addresses.
+        write(&mut d, &mut h, base + a + 4, 144);
+        scanout(&mut d, &mut h).unwrap();
+        assert_eq!((h.frames.len(), d.torn), (1, 1));
+        write(&mut d, &mut h, base + a + 0xc, 144);
+        scanout(&mut d, &mut h).unwrap();
+        assert_eq!((h.frames.len(), d.torn), (2, 0));
+        assert_ne!(h.frames[0].rgba, h.frames[1].rgba);
+        // A second plane that stays different is not a packed layer.
+        write(&mut d, &mut h, base + a + 0xc, 128);
+        for _ in 0..TORN_LIMIT {
+            scanout(&mut d, &mut h).unwrap();
+        }
+        let refusal = scanout(&mut d, &mut h).unwrap_err();
+        assert!(refusal.contains("second plane differs"), "{refusal}");
+        assert_eq!(h.frames.len(), 2);
     }
     #[test]
     fn converter_publication_binds_a_pair_and_corrupt_headers_still_refuse() {
@@ -1072,6 +1135,9 @@ mod tests {
         assert_eq!(h.frames[1].rgba.as_ref(), &[255; 16]);
         assert_eq!(h.frames[1].sequence, 2);
         h.ram[108] = 1;
+        for _ in 0..TORN_LIMIT {
+            d.scanout(&mut Cx::new(&mut h, 0, 0, 0)).unwrap();
+        }
         assert!(d.scanout(&mut Cx::new(&mut h, 0, 0, 0)).is_err());
         assert_eq!(h.frames.len(), 2);
     }
